@@ -195,6 +195,8 @@ export type ReadTransaction = {
   currency_code?: string | null
   /** 折账本本位币的金额快照(记账时汇率,保存即定)。null 时 fallback 用 amount。 */
   native_amount?: number | null
+  /** 关联账单分组(同账本同组互为关联记录)。 */
+  related_group_id?: string | null
   last_change_id: number
   ledger_id?: string | null
   ledger_name?: string | null
@@ -308,6 +310,13 @@ export type WorkspaceTransactionPage = {
   total: number
   limit: number
   offset: number
+}
+
+/** GET /read/workspace/transactions/{tx_sync_id}/related */
+export type RelatedTransactionsResponse = {
+  group_id: string | null
+  current: WorkspaceTransaction
+  items: WorkspaceTransaction[]
 }
 
 export type WorkspaceAccount = ReadAccount & {

@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 
 import {
   fetchSharedResources,
+  fetchRelatedTransactions,
   fetchWorkspaceCategories,
   fetchWorkspaceTags,
   fetchWorkspaceTransactions,
@@ -64,6 +65,11 @@ export function GlobalEntityDialogs() {
 
   // 4 个独立 state — 互不影响,可同时打开(不太可能但理论支持)
   const [tx, setTx] = useState<WorkspaceTransaction | null>(null)
+  // 关联记录:懒加载同 related_group_id 的交易组
+  const [relatedTxs, setRelatedTxs] = useState<WorkspaceTransaction[]>([])
+  const [relatedGroupId, setRelatedGroupId] = useState<string | null>(null)
+  const [relatedLoading, setRelatedLoading] = useState(false)
+  const relatedSeq = useRef(0)
 
   const [account, setAccount] = useState<WorkspaceAccount | null>(null)
   const [accountScope, setAccountScope] = useState<DetailScope>('current')
@@ -99,10 +105,36 @@ export function GlobalEntityDialogs() {
   // 共享 tags 字典 — 4 个详情弹窗里 TransactionList 渲染 tag chip 都要
   const [tagsDict, setTagsDict] = useState<WorkspaceTag[]>([])
 
+  const loadRelated = useCallback(
+    async (target: WorkspaceTransaction) => {
+      const seq = ++relatedSeq.current
+      setRelatedTxs([])
+      setRelatedGroupId(null)
+      setRelatedLoading(true)
+      try {
+        const data = await fetchRelatedTransactions(token, target.id, {
+          ledgerId: activeLedgerId || undefined,
+        })
+        if (seq !== relatedSeq.current) return
+        setRelatedGroupId(data.group_id)
+        setRelatedTxs(data.items)
+      } catch {
+        if (seq === relatedSeq.current) {
+          setRelatedGroupId(null)
+          setRelatedTxs([])
+        }
+      } finally {
+        if (seq === relatedSeq.current) setRelatedLoading(false)
+      }
+    },
+    [token, activeLedgerId],
+  )
+
   // 监听 tx detail
   useEffect(() => {
     return onOpenDetailTx((next) => {
       setTx(next)
+      void loadRelated(next)
       // 顺手拉一份 tags 字典,详情弹窗里的 tag chip 要按 color 渲染
       if (tagsDict.length === 0) {
         void fetchWorkspaceTags(token, { limit: 500 })
@@ -111,7 +143,15 @@ export function GlobalEntityDialogs() {
       }
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [token])
+  }, [token, loadRelated])
+
+  const handleSelectRelated = useCallback(
+    (next: WorkspaceTransaction) => {
+      setTx(next)
+      void loadRelated(next)
+    },
+    [loadRelated],
+  )
 
   const loadAccountTxs = useCallback(
     async (accountName: string, scope: DetailScope, offset: number) => {
@@ -424,6 +464,10 @@ export function GlobalEntityDialogs() {
       <TransactionDetailDialog
         tx={tx}
         tags={tagsDict}
+        relatedTxs={relatedTxs}
+        relatedGroupId={relatedGroupId}
+        relatedLoading={relatedLoading}
+        onSelectRelated={handleSelectRelated}
         onClose={() => setTx(null)}
         onEdit={handleEditTx}
       />

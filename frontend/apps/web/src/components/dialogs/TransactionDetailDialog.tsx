@@ -14,6 +14,7 @@ import { Calendar, ChevronLeft, ChevronRight, Edit3, Hash, ImageOff, Tag, User, 
 
 import { useAttachmentPreview } from '../../context/AttachmentPreviewContext'
 import { useAttachmentCache } from '../../context/AttachmentCacheContext'
+import { RelatedRecordsSheet } from './RelatedRecordsSheet'
 
 interface Props {
   tx: WorkspaceTransaction | null
@@ -21,6 +22,11 @@ interface Props {
   canManage?: boolean
   /** ledger tags 列表 — 用于按 name 查 color 给 chip 上色,跟 TransactionRow 一致 */
   tags?: WorkspaceTag[]
+  /** 同 related_group_id 的关联组(含当前账单,由容器懒加载) */
+  relatedTxs?: WorkspaceTransaction[]
+  relatedGroupId?: string | null
+  relatedLoading?: boolean
+  onSelectRelated?: (tx: WorkspaceTransaction) => void
   onClose: () => void
   onEdit: (tx: WorkspaceTransaction) => void
 }
@@ -40,13 +46,22 @@ export function TransactionDetailDialog({
   tx,
   canManage = true,
   tags,
+  relatedTxs = [],
+  relatedGroupId = null,
+  relatedLoading = false,
+  onSelectRelated,
   onClose,
   onEdit,
 }: Props) {
   const t = useT()
+  const [relatedOpen, setRelatedOpen] = useState(false)
 
   // tag name(lowercased)→ color 字典,跟 TransactionRow 用同样模式
   const tagColorByName = useMemo(() => buildTagColorMap(tags), [tags])
+
+  useEffect(() => {
+    setRelatedOpen(false)
+  }, [tx?.id])
 
   const open = Boolean(tx)
   const sign = tx?.tx_type === 'expense'
@@ -75,6 +90,7 @@ export function TransactionDetailDialog({
           .filter((s) => s.length > 0)
 
   return (
+    <>
     <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
       <DialogContent className="flex max-h-[90dvh] max-w-md flex-col gap-0 overflow-hidden p-0">
         <DialogHeader className="border-b border-border/60 px-6 py-4">
@@ -143,6 +159,23 @@ export function TransactionDetailDialog({
                   label={t('detail.transaction.note')}
                   value={tx.note}
                 />
+              ) : null}
+              {/* 关联记录入口 — 有 related_group_id 才显示 */}
+              {relatedGroupId ? (
+                <div className="flex items-center justify-between gap-3 py-3">
+                  <span className="flex items-center gap-2 text-xs text-muted-foreground">
+                    <span className="text-muted-foreground/70"><Hash className="h-4 w-4" /></span>
+                    {t('detail.transaction.related')}
+                  </span>
+                  <button
+                    type="button"
+                    className="inline-flex items-center gap-0.5 text-sm font-medium text-primary transition-opacity hover:opacity-80"
+                    onClick={() => setRelatedOpen(true)}
+                  >
+                    {t('detail.transaction.viewRelated')}
+                    <ChevronRight className="h-3.5 w-3.5" />
+                  </button>
+                </div>
               ) : null}
               {tagsList.length > 0 ? (
                 <DetailRow
@@ -213,6 +246,17 @@ export function TransactionDetailDialog({
         </DialogFooter>
       </DialogContent>
     </Dialog>
+    {tx ? (
+      <RelatedRecordsSheet
+        open={relatedOpen}
+        onOpenChange={setRelatedOpen}
+        current={tx}
+        related={relatedTxs.filter((item) => item.id !== tx.id)}
+        loading={relatedLoading}
+        onSelect={onSelectRelated}
+      />
+    ) : null}
+    </>
   )
 }
 

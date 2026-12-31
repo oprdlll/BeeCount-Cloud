@@ -17,6 +17,7 @@ import type {
   WorkspaceCategory,
   WorkspaceLedgerCounts,
   WorkspaceTag,
+  RelatedTransactionsResponse,
   WorkspaceTransaction,
   WorkspaceTransactionPage
 } from './types'
@@ -211,6 +212,31 @@ export async function fetchWorkspaceTransactions(
       ...item,
       created_by_avatar_url: resolveApiUrl(item.created_by_avatar_url)
     }))
+  }
+}
+
+/** 获取某笔交易的关联账单组(同账本同 related_group_id)。 */
+export async function fetchRelatedTransactions(
+  token: string,
+  txSyncId: string,
+  options?: { ledgerId?: string; limit?: number }
+): Promise<RelatedTransactionsResponse> {
+  const query = new URLSearchParams()
+  if (options?.ledgerId) query.set('ledger_id', options.ledgerId)
+  if (typeof options?.limit === 'number') query.set('limit', `${options.limit}`)
+  const suffix = query.toString() ? `?${query.toString()}` : ''
+  const response = await authedGet<RelatedTransactionsResponse>(
+    `/read/workspace/transactions/${encodeURIComponent(txSyncId)}/related${suffix}`,
+    token
+  )
+  const normalize = (item: WorkspaceTransaction): WorkspaceTransaction => ({
+    ...item,
+    created_by_avatar_url: resolveApiUrl(item.created_by_avatar_url)
+  })
+  return {
+    group_id: response.group_id,
+    current: normalize(response.current),
+    items: (response.items || []).map(normalize)
   }
 }
 
