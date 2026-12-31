@@ -270,6 +270,7 @@ def upsert_tx(
         # 插入且旧 payload 无字段 → NULL(统计端 COALESCE 回退 amount)。
         "currency_code": _as_str(payload.get("currencyCode")),
         "native_amount": _as_float_or_none(payload.get("nativeAmount")),
+        "related_group_id": _as_str(payload.get("relatedGroupId") or payload.get("related_group_id")),
         "source_change_id": source_change_id,
     }
 

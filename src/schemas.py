@@ -540,6 +540,7 @@ class ReadTransactionOut(BaseModel):
     # native_amount=折账本本位币快照(null 时前端 fallback 用 amount)。
     currency_code: str | None = None
     native_amount: float | None = None
+    related_group_id: str | None = None
     last_change_id: int
     ledger_id: str | None = None
     ledger_name: str | None = None
@@ -861,6 +862,7 @@ class WriteTransactionCreateRequest(WriteBaseRequest):
     # 折账本本位币快照(前端按汇率算好传入)。不传 → item 不产生字段(旧行为)。
     currency_code: str | None = None
     native_amount: float | None = None
+    related_group_id: str | None = Field(default=None, max_length=255)
 
 
 class WriteTransactionUpdateRequest(WriteBaseRequest):
@@ -887,6 +889,8 @@ class WriteTransactionUpdateRequest(WriteBaseRequest):
     # 交易级多币种(0018):显式传入优先(mutator 不再联动);None = 不变。
     currency_code: str | None = None
     native_amount: float | None = None
+    # 关联账单分组:None = 不变;显式 "" / null 解除关联(exclude_unset 区分缺键)。
+    related_group_id: str | None = Field(default=None, max_length=255)
 
 
 

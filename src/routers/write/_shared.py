@@ -913,6 +913,8 @@ def _projection_row_to_tx_dict(row: ReadTxProjection) -> dict[str, Any]:
         item["currencyCode"] = row.currency_code
     if row.native_amount is not None:
         item["nativeAmount"] = row.native_amount
+    if row.related_group_id is not None:
+        item["relatedGroupId"] = row.related_group_id
     return item
 
 

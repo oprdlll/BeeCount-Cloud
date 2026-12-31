@@ -629,8 +629,16 @@ class ReadTxProjection(Base):
     # 统计端 COALESCE 回退 amount)。账本维度统计读 native_amount,账户维度仍 amount。
     currency_code: Mapped[str | None] = mapped_column(String(16), nullable=True)
     native_amount: Mapped[float | None] = mapped_column(Float, nullable=True)
+    # 关联账单分组(ledger-scoped):同一账本内相同 related_group_id 的交易
+    # 互为关联记录;NULL 表示不属于任何关联组。不回填历史数据。
+    related_group_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
 
+Index(
+    "ix_read_tx_ledger_related_group",
+    ReadTxProjection.ledger_id,
+    ReadTxProjection.related_group_id,
+)
 Index(
     "ix_read_tx_ledger_time",
     ReadTxProjection.ledger_id,

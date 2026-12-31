@@ -215,6 +215,8 @@ _LEDGER_MERGE_SPECS: dict[str, _MergeSpec] = {
         # _sync_native_amount_after_merge。
         ("currencyCode", "currency_code"),
         ("nativeAmount", "native_amount"),
+        # 关联账单分组:缺键保留既有值;显式 null/空串解除关联。
+        ("relatedGroupId", "related_group_id"),
     ]),
 }
 
@@ -508,6 +510,10 @@ def merge_with_existing(
         if "tags" in payload or "tagIds" in payload:
             merged["tags"] = payload.get("tags")
             merged["tagIds"] = payload.get("tagIds")
+        # 关联分组:mobile partial-update 里 None 视作"未携带",显式 "" 才解除关联
+        # (Web /write 走 exclude_unset,显式 null 由 mutator 清空)。
+        if payload.get("relatedGroupId") == "":
+            merged["relatedGroupId"] = None
         merged = _sync_native_amount_after_merge(existing, payload, merged)
         from .transaction_normalization import normalize_transaction_accounts
         merged = normalize_transaction_accounts(merged)

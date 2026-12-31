@@ -304,6 +304,8 @@ def create_transaction(snapshot: dict, payload: dict) -> tuple[dict, str]:
         item["currencyCode"] = str(payload.get("currency_code")).upper()
     if payload.get("native_amount") is not None:
         item["nativeAmount"] = _to_float(payload.get("native_amount"))
+    if payload.get("related_group_id") is not None and str(payload.get("related_group_id")).strip():
+        item["relatedGroupId"] = str(payload.get("related_group_id")).strip()
     if payload.get("note") is not None:
         item["note"] = str(payload.get("note"))
     if payload.get("category_name") is not None:
@@ -419,6 +421,7 @@ def update_transaction(snapshot: dict, tx_id: str, payload: dict) -> dict:
         "from_account_id": "fromAccountId",
         "to_account_name": "toAccountName",
         "to_account_id": "toAccountId",
+        "related_group_id": "relatedGroupId",
     }
     for req_key, snapshot_key in mapping.items():
         if req_key in payload:

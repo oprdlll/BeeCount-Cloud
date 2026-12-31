@@ -63,9 +63,9 @@ Index("ix_read_tx_ledger_related_group", ReadTxProjection.ledger_id, ReadTxProje
 
 **merge 与清空语义**（关键契约）：
 - `/sync/push` 增量推送只带 `relatedGroupId` 时，`merge_with_existing` 从现有行补齐其它字段；
-- payload **缺键** → 保留现有 `related_group_id`；
-- payload **显式 `null` 或 `""`** → 清空关联（解除分组）；
-- 该语义与 `src/transaction_normalization.py` 中「显式 null 写入同步事件，告诉设备清理旧字段」保持一致，必须补契约测试（见 §7）。
+- payload **缺键或 `None`** → 保留现有 `related_group_id`（mobile 的 partial-update 约定 `None` = 未携带，见 `docs/SYNC_ARCHITECTURE.md:258`）；
+- `/sync/push` payload **显式 `""`** → 清空关联（解除分组）；`/write/*` 走 `exclude_unset=True`，**显式 `null`** → 清空关联；
+- `src/sync_applier.py::merge_with_existing` 对 `relatedGroupId == ""` 特判清空，与 `transaction_normalization` 的显式清理语义一致；必须补契约测试（见 §7）。
 
 ## 4. 服务端改动清单
 
@@ -131,7 +131,7 @@ GET /api/v1/read/workspace/transactions/{tx_sync_id}/related
 
 服务端（`pytest tests/`）：
 - `tests/test_projection_consistency.py` 增加 `test_mobile_push_transaction_partial_update_keeps_related_group_id`（`CLAUDE.md` 强制要求的新增字段 merge 契约测试）；
-- 显式 `relatedGroupId: null` 解除关联测试；
+- `/sync/push` 显式 `relatedGroupId: ""` 与 `/write/*` 显式 `related_group_id: null` 解除关联测试；
 - 多账本隔离与 dedup：同一 `related_group_id` 出现在两个账本的 projection 中，查 A 账本不返回 B 账本交易；
 - `/read/workspace/transactions/{tx_sync_id}/related` 权限隔离（无权账本不可读）、排序、截断行为；
 - `/write/*` 创建/更新该字段落到 `sync_changes` 且 projection 一致。

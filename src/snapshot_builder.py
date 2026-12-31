@@ -73,6 +73,7 @@ def build(db: Session, ledger: Ledger) -> dict[str, Any]:
         ReadTxProjection.native_amount,
         ReadTxProjection.exclude_from_stats,
         ReadTxProjection.exclude_from_budget,
+        ReadTxProjection.related_group_id,
     ).where(ReadTxProjection.ledger_id == ledger_id).order_by(
         ReadTxProjection.happened_at.desc(),
         ReadTxProjection.tx_index.desc(),
@@ -85,7 +86,8 @@ def build(db: Session, ledger: Ledger) -> dict[str, Any]:
          to_sid, to_name,
          tags_csv, tag_ids_json, attachments_json,
          tx_index, created_by,
-         currency_code, native_amount, exclude_from_stats, exclude_from_budget) = row
+         currency_code, native_amount, exclude_from_stats, exclude_from_budget,
+         related_group_id) = row
         item: dict[str, Any] = {
             "syncId": sync_id,
             "type": tx_type,
@@ -139,6 +141,8 @@ def build(db: Session, ledger: Ledger) -> dict[str, Any]:
             item["currencyCode"] = currency_code
         if native_amount is not None:
             item["nativeAmount"] = native_amount
+        if related_group_id:
+            item["relatedGroupId"] = related_group_id
         items.append(item)
 
     # Accounts —— user-global per-user 表,按 user_id 取。snapshot 内仍把全用户

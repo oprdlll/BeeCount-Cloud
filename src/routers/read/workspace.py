@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import statistics as _stats
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import false as sa_false
 
 from ._shared import *  # noqa: F401,F403 — imports + helpers + router
@@ -33,6 +33,87 @@ class NetWorthHistorySeriesItemOut(BaseModel):
 class NetWorthHistoryOut(BaseModel):
     series: list[NetWorthHistorySeriesItemOut]
     multi_currency: bool
+
+def _serialize_workspace_tx(
+    row: ReadTxProjection,
+    *,
+    led_ext_id: str,
+    led_name: str,
+    change_id: int,
+    owner_info: tuple[str | None, str | None],
+    hierarchy: Any,
+    owner_uid: str | None,
+    user_info_map: dict[str, tuple[str | None, str | None, str, int]],
+) -> WorkspaceTransactionOut:
+    """workspace 交易行 → 响应对象。list 与 related 端点共用,保证字段一致。"""
+    category = hierarchy.by_sync_id.get(row.category_sync_id) if hierarchy else None
+    tag_ids: list[str] = []
+    if row.tag_sync_ids_json:
+        try:
+            maybe = json.loads(row.tag_sync_ids_json)
+            if isinstance(maybe, list):
+                tag_ids = [str(t) for t in maybe]
+        except json.JSONDecodeError:
+            tag_ids = []
+    attachments: list[dict[str, Any]] | None = None
+    if row.attachments_json:
+        try:
+            maybe_att = json.loads(row.attachments_json)
+            if isinstance(maybe_att, list):
+                attachments = maybe_att
+        except json.JSONDecodeError:
+            attachments = None
+
+    creator_uid = row.created_by_user_id or owner_info[0]
+    editor_uid = row.last_edited_by_user_id or creator_uid
+    creator_info = user_info_map.get(creator_uid or '', (None, None, None, 0))
+    editor_info = user_info_map.get(editor_uid or '', creator_info)
+    return WorkspaceTransactionOut(
+        id=row.sync_id,
+        tx_index=row.tx_index,
+        tx_type=row.tx_type,
+        amount=row.amount,
+        happened_at=_to_utc(row.happened_at),
+        note=row.note,
+        category_name=row.category_name or (category.name if category else None),
+        category_kind=row.category_kind or (category.kind if category else None),
+        account_name=row.account_name,
+        from_account_name=row.from_account_name,
+        to_account_name=row.to_account_name,
+        category_id=row.category_sync_id,
+        account_id=row.account_sync_id,
+        from_account_id=row.from_account_sync_id,
+        to_account_id=row.to_account_sync_id,
+        tags=row.tags_csv or None,
+        tags_list=_tags_list(row.tags_csv),
+        tag_ids=tag_ids,
+        attachments=attachments,
+        exclude_from_stats=bool(row.exclude_from_stats),
+        exclude_from_budget=bool(row.exclude_from_budget),
+        currency_code=row.currency_code,
+        native_amount=row.native_amount,
+        related_group_id=row.related_group_id,
+        last_change_id=change_id,
+        ledger_id=led_ext_id,
+        ledger_name=led_name,
+        created_by_user_id=creator_uid,
+        created_by_email=creator_info[0],
+        created_by_display_name=creator_info[1],
+        created_by_avatar_url=(
+            f"/api/v1/profile/avatar/{creator_uid}?v={creator_info[3]}"
+            if creator_uid and creator_info[2] else None
+        ),
+        created_by_avatar_version=creator_info[3] if creator_info[2] else None,
+        last_edited_by_user_id=editor_uid,
+        last_edited_by_email=editor_info[0],
+        last_edited_by_display_name=editor_info[1],
+        last_edited_by_avatar_url=(
+            f"/api/v1/profile/avatar/{editor_uid}?v={editor_info[3]}"
+            if editor_uid and editor_info[2] else None
+        ),
+        last_edited_by_avatar_version=editor_info[3] if editor_info[2] else None,
+    )
+
 
 @router.get("/workspace/transactions", response_model=WorkspaceTransactionPageOut)
 def list_workspace_transactions(
@@ -176,76 +257,16 @@ def list_workspace_transactions(
         change_id = change_id_by_ledger.get(row.ledger_id, 0)
         owner_info = owner_map.get(led_ext_id) or (None, None)
         hierarchy = category_hierarchies.get(owner_by_ledger[row.ledger_id])
-        category = hierarchy.by_sync_id.get(row.category_sync_id) if hierarchy else None
-
-        tag_ids: list[str] = []
-        if row.tag_sync_ids_json:
-            try:
-                maybe = json.loads(row.tag_sync_ids_json)
-                if isinstance(maybe, list):
-                    tag_ids = [str(t) for t in maybe]
-            except json.JSONDecodeError:
-                tag_ids = []
-        attachments: list[dict[str, Any]] | None = None
-        if row.attachments_json:
-            try:
-                maybe_att = json.loads(row.attachments_json)
-                if isinstance(maybe_att, list):
-                    attachments = maybe_att
-            except json.JSONDecodeError:
-                attachments = None
-
-        # §7 共享账本:per-tx 创建者 + 编辑者真实值(对齐 projection 的
-        # created_by_user_id / last_edited_by_user_id 列)。owner_info 仅作为
-        # 回退,projection 没填时用账本所有者。
-        creator_uid = row.created_by_user_id or owner_info[0]
-        editor_uid = row.last_edited_by_user_id or creator_uid
-        creator_info = user_info_map.get(creator_uid or '', (None, None, None, 0))
-        editor_info = user_info_map.get(editor_uid or '', creator_info)
         out_items.append(
-            WorkspaceTransactionOut(
-                id=row.sync_id,
-                tx_index=row.tx_index,
-                tx_type=row.tx_type,
-                amount=row.amount,
-                happened_at=_to_utc(row.happened_at),
-                note=row.note,
-                category_name=row.category_name or (category.name if category else None),
-                category_kind=row.category_kind or (category.kind if category else None),
-                account_name=row.account_name,
-                from_account_name=row.from_account_name,
-                to_account_name=row.to_account_name,
-                category_id=row.category_sync_id,
-                account_id=row.account_sync_id,
-                from_account_id=row.from_account_sync_id,
-                to_account_id=row.to_account_sync_id,
-                tags=row.tags_csv or None,
-                tags_list=_tags_list(row.tags_csv),
-                tag_ids=tag_ids,
-                attachments=attachments,
-                exclude_from_stats=bool(row.exclude_from_stats),
-                exclude_from_budget=bool(row.exclude_from_budget),
-                currency_code=row.currency_code,
-                native_amount=row.native_amount,
-                last_change_id=change_id,
-                ledger_id=led_ext_id,
-                ledger_name=led_name,
-                created_by_user_id=creator_uid,
-                created_by_email=creator_info[0],
-                created_by_display_name=creator_info[1],
-                created_by_avatar_url=(
-                    f"/api/v1/profile/avatar/{creator_uid}?v={creator_info[3]}"
-                    if creator_uid and creator_info[2] else None
-                ),
-                created_by_avatar_version=creator_info[3] if creator_info[2] else None,
-                last_edited_by_user_id=editor_uid,
-                last_edited_by_email=editor_info[0],
-                last_edited_by_display_name=editor_info[1],
-                last_edited_by_avatar_url=(
-                    f"/api/v1/profile/avatar/{editor_uid}?v={editor_info[3]}"
-                    if editor_uid and editor_info[2] else None
-                ),
-                last_edited_by_avatar_version=editor_info[3] if editor_info[2] else None,
+            _serialize_workspace_tx(
+                row,
+                led_ext_id=led_ext_id,
+                led_name=led_name,
+                change_id=change_id,
+                owner_info=owner_info,
+                hierarchy=hierarchy,
+                owner_uid=owner_by_ledger[row.ledger_id],
+                user_info_map=user_info_map,
             )
         )
     return WorkspaceTransactionPageOut(
@@ -253,6 +274,105 @@ def list_workspace_transactions(
         total=total,
         limit=limit,
         offset=offset,
+    )
+
+
+# ---------------------------------------------------------------------------
+# 关联账单 — 同账本同 related_group_id 的交易组
+# ---------------------------------------------------------------------------
+
+class RelatedTransactionsOut(BaseModel):
+    group_id: str | None
+    current: WorkspaceTransactionOut
+    items: list[WorkspaceTransactionOut] = Field(default_factory=list)
+
+
+@router.get(
+    "/workspace/transactions/{tx_sync_id}/related",
+    response_model=RelatedTransactionsOut,
+)
+def get_related_transactions(
+    tx_sync_id: str,
+    ledger_id: str | None = Query(default=None, description="可选:限定到某个账本"),
+    limit: int = Query(default=100, ge=1, le=200, description="关联组内最多返回笔数"),
+    _scopes: set[str] = Depends(_READ_SCOPE_DEP),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> RelatedTransactionsOut:
+    """按当前交易的 related_group_id 返回同账本关联组。
+
+    权限复用 _visible_workspace_ledgers;分组严格限定在同一 ledger_id,
+    不同账本即使复用相同 group_id 也互不干扰。
+    """
+    is_admin = _is_admin(current_user)
+    ledgers = _visible_workspace_ledgers(
+        db, current_user=current_user, is_admin=is_admin, ledger_id=ledger_id,
+    )
+    if not ledgers:
+        raise HTTPException(status_code=404, detail="Transaction not found")
+
+    internal_ids = [l.id for l in ledgers]
+    row = db.scalar(
+        select(ReadTxProjection).where(
+            ReadTxProjection.ledger_id.in_(internal_ids),
+            ReadTxProjection.sync_id == tx_sync_id,
+        )
+    )
+    if row is None:
+        raise HTTPException(status_code=404, detail="Transaction not found")
+
+    ledgers_by_id = {l.id: l for l in ledgers}
+    ledger_meta = {
+        l.id: (l.external_id, _resolve_ledger_name(db, ledger=l)) for l in ledgers
+    }
+    change_id_by_ledger = {
+        l.id: _get_latest_change_id(db, ledger_id=l.id) for l in ledgers
+    }
+    owner_map = _owner_map_for_ledgers(db, ledgers)
+    group = row.related_group_id
+    rows = []
+    if group:
+        rows = db.scalars(
+            select(ReadTxProjection).where(
+                ReadTxProjection.ledger_id == row.ledger_id,
+                ReadTxProjection.related_group_id == group,
+            ).order_by(
+                ReadTxProjection.happened_at,
+                ReadTxProjection.tx_index,
+            ).limit(limit)
+        ).all()
+
+    owner_uids = {ledgers_by_id[r.ledger_id].user_id for r in [row, *rows]}
+    actor_user_ids: set[str] = set()
+    for r in [row, *rows]:
+        if r.created_by_user_id:
+            actor_user_ids.add(r.created_by_user_id)
+        if r.last_edited_by_user_id:
+            actor_user_ids.add(r.last_edited_by_user_id)
+    for owner_uid, _email in owner_map.values():
+        if owner_uid:
+            actor_user_ids.add(owner_uid)
+    user_info_map = _user_info_map(db, actor_user_ids)
+    category_hierarchies = load_owner_hierarchies(db, owner_uids)
+
+    def _serialize(r: ReadTxProjection) -> WorkspaceTransactionOut:
+        led_ext_id, led_name = ledger_meta.get(r.ledger_id, ("", ""))
+        owner_uid = ledgers_by_id[r.ledger_id].user_id
+        return _serialize_workspace_tx(
+            r,
+            led_ext_id=led_ext_id,
+            led_name=led_name,
+            change_id=change_id_by_ledger.get(r.ledger_id, 0),
+            owner_info=owner_map.get(led_ext_id) or (None, None),
+            hierarchy=category_hierarchies.get(owner_uid),
+            owner_uid=owner_uid,
+            user_info_map=user_info_map,
+        )
+
+    return RelatedTransactionsOut(
+        group_id=group or None,
+        current=_serialize(row),
+        items=[_serialize(r) for r in rows],
     )
 
 
